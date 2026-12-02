@@ -1,0 +1,43 @@
+# Writeup Miner Configuration
+
+# Database location
+database:
+  path: ~/.writeup-miner/writeups.db
+
+# Sources configuration
+sources:
+  medium:
+    enabled: true
+    urls_file: res/urls.txt
+    paywall_bypass: true
+    freedium_mirror: https://freedium-mirror.cfd
+
+  github:
+    enabled: true
+    repositories:
+      - infosecwriteups/infosecwriteups.github.io
+      - swisskyrepo/PayloadsAllTheThings
+
+  reddit:
+    enabled: false
+    subreddits:
+      - netsec
+      - bugbounty
+      - AskNetsec
+
+# Filtering
+filters:
+  keywords_file: res/filters.txt
+  min_score: 0
+
+# Performance
+performance:
+  concurrent_requests: 20
+  request_timeout: 10
+  retry_attempts: 3
+  rate_limit_delay: 0.1
+
+# Export defaults
+export:
+  output_dir: exports
+  date_format: "%Y-%m-%d %H:%M:%S"

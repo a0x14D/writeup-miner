@@ -1,0 +1,14 @@
+# Filter Keywords
+# Articles containing these keywords will be filtered out
+# One keyword per line, case-insensitive
+# Lines starting with # are comments
+
+# Spam/low quality
+spam
+advertisement
+clickbait
+promotion
+
+# Off-topic (adjust based on your interests)
+# cryptocurrency
+# nft
