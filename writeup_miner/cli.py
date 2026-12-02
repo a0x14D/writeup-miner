@@ -123,8 +123,6 @@ async def _fetch_articles(config_path, update_mode):
 
         # Fetch from Medium
         if config['sources']['medium']['enabled']:
-            task = progress.add_task("[cyan]Fetching Medium feeds...", total=None)
-
             medium_config = config['sources']['medium']
             urls_file = medium_config['urls_file']
             urls = load_urls_from_file(urls_file)
@@ -133,10 +131,11 @@ async def _fetch_articles(config_path, update_mode):
                 console.print("[yellow]⚠ No URLs found in urls file![/yellow]")
             else:
                 console.print(f"[dim]Loaded {len(urls)} RSS feeds[/dim]")
+                task = progress.add_task("[cyan]Fetching Medium feeds...", total=len(urls))
 
                 async with AsyncFetcher(**fetcher_config) as fetcher:
-                    # Fetch all URLs concurrently
-                    results = await fetcher.fetch_multiple(urls)
+                    # Fetch all URLs concurrently with progress tracking
+                    results = await fetcher.fetch_multiple(urls, progress_callback=lambda: progress.advance(task))
 
                     # Parse feeds
                     for url, content in results.items():

@@ -51,13 +51,15 @@ class AsyncFetcher:
 
         return None
 
-    async def fetch_multiple(self, urls: List[str]) -> Dict[str, Optional[bytes]]:
+    async def fetch_multiple(self, urls: List[str], progress_callback=None) -> Dict[str, Optional[bytes]]:
         """Fetch multiple URLs concurrently"""
         semaphore = asyncio.Semaphore(self.max_concurrent)
 
         async def fetch_with_semaphore(url: str) -> tuple:
             async with semaphore:
                 content = await self.fetch_url(url)
+                if progress_callback:
+                    progress_callback()
                 return url, content
 
         tasks = [fetch_with_semaphore(url) for url in urls]
