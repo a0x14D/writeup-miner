@@ -10,7 +10,7 @@ setup(
     description="Multi-source security writeup aggregator with paywall bypass",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/Spix0r/writeup-miner",
+    url="https://github.com/a0x14D/writeup-miner",
     packages=find_packages(),
     classifiers=[
         "Development Status :: 4 - Beta",

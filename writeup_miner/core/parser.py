@@ -26,13 +26,13 @@ class FilterEngine:
     def should_filter(self, article: Dict) -> bool:
         """Check if article should be filtered out"""
         # Check title
-        title_lower = article.get('title', '').lower()
+        title_lower = str(article.get('title') or '').lower()
         for keyword in self.blocked_keywords:
             if keyword in title_lower:
                 return True
 
         # Check author
-        author_lower = article.get('author', '').lower()
+        author_lower = str(article.get('author') or '').lower()
         for keyword in self.blocked_keywords:
             if keyword in author_lower:
                 return True
@@ -55,12 +55,12 @@ class FilterEngine:
 
         # Boost for certain tags
         security_tags = {'xss', 'sqli', 'rce', 'ssrf', 'bug-bounty', 'ctf'}
-        article_tags = {tag.lower() for tag in article.get('tags', [])}
+        article_tags = {str(tag).lower() for tag in (article.get('tags') or [])}
         score += len(security_tags & article_tags) * 2
 
         # Boost for custom keywords
         if boost_keywords:
-            title_lower = article.get('title', '').lower()
+            title_lower = str(article.get('title') or '').lower()
             for keyword in boost_keywords:
                 if keyword.lower() in title_lower:
                     score += 3

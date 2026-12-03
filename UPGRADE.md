@@ -293,8 +293,8 @@ writeup-miner export -f markdown -o weekly-$(date +%Y-%m-%d).md --limit 50
 
 ## 🆘 Support
 
-- Issues: https://github.com/Spix0r/writeup-miner/issues
-- Discussions: https://github.com/Spix0r/writeup-miner/discussions
+- Issues: https://github.com/a0x14D/writeup-miner/issues
+- Discussions: https://github.com/a0x14D/writeup-miner/discussions
 
 ## 📝 License
 

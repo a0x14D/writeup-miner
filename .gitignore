@@ -6,7 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
-miner/
+/miner/
 ENV/
 build/
 develop-eggs/
@@ -24,24 +24,49 @@ wheels/
 .installed.cfg
 *.egg
 
+# Python tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
 # Database
 *.db
 *.sqlite
 *.sqlite3
 
-# Environment
+# Environment / secrets
 .env
-.env.local
+.env.*
+!.env.example
+.vault.key
+*.jks
+*.keystore
 
 # IDE
 .vscode/
 .idea/
+*.iml
 *.swp
 *.swo
 
 # OS
 .DS_Store
 Thumbs.db
+
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+gradle-daemon-jvm.properties
+captures/
+.externalNativeBuild/
+.cxx/
 
 # Project specific
 .writeup-miner/

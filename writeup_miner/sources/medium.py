@@ -19,7 +19,7 @@ class MediumSource:
             article['source'] = 'medium'
 
             # Apply paywall bypass if enabled
-            if self.paywall_bypass and self._is_medium_url(article['url']):
+            if self.paywall_bypass and self._is_medium_url(article.get('url')):
                 article['url'] = self._bypass_paywall(article['url'])
 
             processed.append(article)
@@ -28,6 +28,9 @@ class MediumSource:
 
     def _is_medium_url(self, url: str) -> bool:
         """Check if URL is a Medium article"""
+        if not url:
+            return False
+
         medium_patterns = [
             r'https?://.*\.medium\.com/',
             r'https?://medium\.com/',

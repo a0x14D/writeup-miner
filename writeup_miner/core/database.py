@@ -111,15 +111,25 @@ class Database:
         if not items:
             return set()
 
-        hashes = [self._compute_hash(title, published) for title, published in items]
+        # Deduplicate and chunk the query. Older SQLite builds cap the number
+        # of bound variables (often 999), so a single giant IN (...) query can
+        # fail when the feed list grows.
+        hashes = list({self._compute_hash(title, published)
+                       for title, published in items})
+        existing = set()
+        chunk_size = 500
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            placeholders = ','.join('?' * len(hashes))
-            cursor.execute(f"""
-                SELECT hash FROM articles WHERE hash IN ({placeholders})
-            """, hashes)
-            return {row['hash'] for row in cursor.fetchall()}
+            for start in range(0, len(hashes), chunk_size):
+                chunk = hashes[start:start + chunk_size]
+                placeholders = ','.join('?' * len(chunk))
+                cursor.execute(f"""
+                    SELECT hash FROM articles WHERE hash IN ({placeholders})
+                """, chunk)
+                existing.update(row['hash'] for row in cursor.fetchall())
+
+        return existing
 
     def insert_article(self, article: Dict) -> bool:
         """Insert a single article, return True if new"""
@@ -185,6 +195,12 @@ class Database:
             conn.commit()
             return inserted
 
+    @staticmethod
+    def _escape_fts_query(query: str) -> str:
+        """Quote each term so FTS5 treats punctuation as literal text."""
+        terms = [term for term in query.split() if term]
+        return ' '.join('"' + term.replace('"', '""') + '"' for term in terms)
+
     def search(self, query: str = None, author: str = None,
                tags: List[str] = None, source: str = None,
                limit: int = 100, offset: int = 0) -> List[Dict]:
@@ -192,14 +208,14 @@ class Database:
         with self._get_connection() as conn:
             cursor = conn.cursor()
 
-            if query:
+            if query and query.strip():
                 # Full-text search
                 sql = """
                     SELECT a.* FROM articles a
                     JOIN articles_fts fts ON a.id = fts.rowid
                     WHERE articles_fts MATCH ?
                 """
-                params = [query]
+                params = [self._escape_fts_query(query)]
             else:
                 sql = "SELECT * FROM articles WHERE 1=1"
                 params = []
@@ -220,7 +236,35 @@ class Database:
             sql += " ORDER BY published DESC LIMIT ? OFFSET ?"
             params.extend([limit, offset])
 
-            cursor.execute(sql, params)
+            try:
+                cursor.execute(sql, params)
+            except sqlite3.OperationalError:
+                if not query or not query.strip():
+                    raise
+
+                # FTS5 can still reject unusual queries; fall back to LIKE.
+                sql = """
+                    SELECT * FROM articles
+                    WHERE (title LIKE ? OR author LIKE ? OR tags LIKE ?
+                           OR content_preview LIKE ?)
+                """
+                like = f"%{query}%"
+                params = [like, like, like, like]
+
+                if author:
+                    sql += " AND author LIKE ?"
+                    params.append(f"%{author}%")
+                if source:
+                    sql += " AND source = ?"
+                    params.append(source)
+                if tags:
+                    for tag in tags:
+                        sql += " AND tags LIKE ?"
+                        params.append(f"%{tag}%")
+
+                sql += " ORDER BY published DESC LIMIT ? OFFSET ?"
+                params.extend([limit, offset])
+                cursor.execute(sql, params)
 
             results = []
             for row in cursor.fetchall():

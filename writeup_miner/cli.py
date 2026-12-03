@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 import click
 import asyncio
+import copy
 import yaml
 from pathlib import Path
 from rich.console import Console
 from rich.table import Table
-from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.progress import (
+    Progress, SpinnerColumn, TextColumn, BarColumn,
+    TaskProgressColumn, TimeElapsedColumn,
+)
 from rich.panel import Panel
 from rich import box
 
@@ -51,23 +55,52 @@ DEFAULT_CONFIG = {
 }
 
 
+def _deep_merge(base: dict, override: dict) -> dict:
+    """Recursively merge user configuration over the defaults."""
+    result = copy.deepcopy(base)
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def _resolve_relative_path(value: str, base_dir: Path) -> str:
+    """Resolve a resource path against the cwd first, then config directory."""
+    path = Path(value).expanduser()
+    if path.is_absolute() or path.exists():
+        return str(path)
+    candidate = base_dir / path
+    return str(candidate) if candidate.exists() else str(path)
+
+
 def load_config(config_path: str = None) -> dict:
     """Load configuration from YAML file"""
-    if config_path:
-        config_file = Path(config_path)
-    else:
-        config_file = Path('config.yaml')
+    config_file = Path(config_path) if config_path else Path('config.yaml')
 
     if config_file.exists():
-        with open(config_file, 'r') as f:
-            user_config = yaml.safe_load(f)
-            # Merge with defaults
-            config = DEFAULT_CONFIG.copy()
-            if user_config:
-                config.update(user_config)
-            return config
+        with open(config_file, 'r', encoding='utf-8') as f:
+            user_config = yaml.safe_load(f) or {}
 
-    return DEFAULT_CONFIG
+        config = _deep_merge(DEFAULT_CONFIG, user_config)
+
+        # Make bundled resource files work when the CLI is started from
+        # outside the repository directory.
+        base_dir = config_file.resolve().parent
+        medium = config.get('sources', {}).get('medium', {})
+        if medium.get('urls_file'):
+            medium['urls_file'] = _resolve_relative_path(
+                medium['urls_file'], base_dir
+            )
+        filters = config.get('filters', {})
+        if filters.get('keywords_file'):
+            filters['keywords_file'] = _resolve_relative_path(
+                filters['keywords_file'], base_dir
+            )
+        return config
+
+    return copy.deepcopy(DEFAULT_CONFIG)
 
 
 @click.group()
@@ -118,13 +151,14 @@ async def _fetch_articles(config_path, update_mode):
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TaskProgressColumn(),
+        TimeElapsedColumn(),
         console=console
     ) as progress:
 
         # Fetch from Medium
         if config['sources']['medium']['enabled']:
-            task = progress.add_task("[cyan]Fetching Medium feeds...", total=None)
-
             medium_config = config['sources']['medium']
             urls_file = medium_config['urls_file']
             urls = load_urls_from_file(urls_file)
@@ -133,10 +167,16 @@ async def _fetch_articles(config_path, update_mode):
                 console.print("[yellow]⚠ No URLs found in urls file![/yellow]")
             else:
                 console.print(f"[dim]Loaded {len(urls)} RSS feeds[/dim]")
+                task = progress.add_task(
+                    "[cyan]Fetching Medium feeds...", total=len(urls)
+                )
 
                 async with AsyncFetcher(**fetcher_config) as fetcher:
-                    # Fetch all URLs concurrently
-                    results = await fetcher.fetch_multiple(urls)
+                    # Fetch all URLs concurrently with live progress
+                    results = await fetcher.fetch_multiple(
+                        urls,
+                        progress_callback=lambda: progress.advance(task)
+                    )
 
                     # Parse feeds
                     for url, content in results.items():
@@ -151,8 +191,11 @@ async def _fetch_articles(config_path, update_mode):
                 )
                 all_articles = medium_source.process_articles(all_articles)
 
-                progress.update(task, completed=True)
+                progress.update(task, completed=len(urls))
+                failed = sum(1 for content in results.values() if not content)
                 console.print(f"[green]✓[/green] Fetched {len(all_articles)} articles from Medium")
+                if failed:
+                    console.print(f"[yellow]⚠ {failed} feed(s) could not be downloaded[/yellow]")
 
         # Fetch from GitHub (if enabled)
         if config['sources']['github']['enabled']:
@@ -191,30 +234,39 @@ async def _fetch_articles(config_path, update_mode):
     items = [(a['title'], a['published']) for a in all_articles]
     existing_hashes = db.bulk_check_exists(items)
 
-    # Filter to only new articles
+    # Filter to only new articles (deduplicate within this batch too)
     new_articles = []
+    seen_hashes = set()
+    from hashlib import md5
+
     for article in all_articles:
-        from hashlib import md5
-        article_hash = md5(f"{article['title']}{article['published']}".encode()).hexdigest()
-        if article_hash not in existing_hashes:
-            new_articles.append(article)
+        article_hash = md5(
+            f"{article['title']}{article['published']}".encode()
+        ).hexdigest()
+        if article_hash in existing_hashes or article_hash in seen_hashes:
+            continue
+        seen_hashes.add(article_hash)
+        new_articles.append(article)
 
     if new_articles:
         # Bulk insert
         inserted = db.bulk_insert(new_articles)
 
-        console.print(f"\n[bold green]✓ Found {len(new_articles)} new articles![/bold green]")
+        if inserted == 0:
+            console.print("[yellow]No new articles found.[/yellow]")
+            return
+
+        console.print(f"\n[bold green]✓ Found {inserted} new articles![/bold green]")
 
         # Show sample
-        if len(new_articles) > 0:
-            console.print("\n[bold]Recent additions:[/bold]")
-            for article in new_articles[:5]:
-                console.print(f"  • [cyan]{article['title']}[/cyan]")
-                console.print(f"    by {article['author']} | {article['source']}")
-                console.print(f"    {article['url']}\n")
+        console.print("\n[bold]Recent additions:[/bold]")
+        for article in new_articles[:5]:
+            console.print(f"  • [cyan]{article['title']}[/cyan]")
+            console.print(f"    by {article['author']} | {article['source']}")
+            console.print(f"    {article['url']}\n")
 
-            if len(new_articles) > 5:
-                console.print(f"[dim]...and {len(new_articles) - 5} more[/dim]\n")
+        if len(new_articles) > 5:
+            console.print(f"[dim]...and {len(new_articles) - 5} more[/dim]\n")
     else:
         console.print("[yellow]No new articles found.[/yellow]")
 

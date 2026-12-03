@@ -19,7 +19,7 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/Spix0r/writeup-miner.git
+git clone https://github.com/a0x14D/writeup-miner.git
 cd writeup-miner
 
 # Install dependencies
@@ -233,8 +233,8 @@ Contributions are welcome! Feel free to:
 
 ## 📮 Support
 
-- Issues: https://github.com/Spix0r/writeup-miner/issues
-- Discussions: https://github.com/Spix0r/writeup-miner/discussions
+- Issues: https://github.com/a0x14D/writeup-miner/issues
+- Discussions: https://github.com/a0x14D/writeup-miner/discussions
 
 ---
 
